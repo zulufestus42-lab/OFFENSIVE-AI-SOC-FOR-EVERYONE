@@ -291,9 +291,7 @@ def scan(req: Offensive, request: Request, background_tasks: BackgroundTasks):
     attack_type = labels_map[pre]
     action = "BLOCK" if attack_type != "Benign" else "ALLOW"
     confidence_str = f"{round(float(prob) * 100, 2)}%"
-    except Exception as e:
-        print(f"Geo lookup error: {e}")
-        pass
+    
 
     # Run ML inference
     vec = vectorizer.transform([req.payload])
