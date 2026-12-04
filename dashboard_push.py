@@ -35,7 +35,7 @@ def push_to_dashboard(attack_log: dict, scanned_text: str | None = None) -> None
             DASHBOARD_INGEST_URL,
             json=event,
             headers={"Authorization": f"Bearer {DASHBOARD_INGEST_TOKEN}"},
-            timeout=3.0,
+            timeout=25.0,
         )
     except httpx.HTTPError as exc:
         # Never raise: the scan has already been answered and logged to SQLite.
