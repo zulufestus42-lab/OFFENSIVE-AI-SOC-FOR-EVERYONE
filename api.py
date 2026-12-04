@@ -211,26 +211,8 @@ def record_and_check_actor(ip, attack_type, action, now_iso):
         db.close()
 
 
+ 
 @app.post("/v1/scan")
-def scan(req: Offensive, request: Request, background_tasks: BackgroundTasks):
-    # Extract client IP (handling proxies/load balancers like Render or Cloudflare)
-    client_ip = request.client.host if request.client else "127.0.0.1"
-    forwarded_for = request.headers.get("x-forwarded-for")
-    if forwarded_for:
-        client_ip = forwarded_for.split(",")[0].strip()
-
-    # Central Africa Time (Zambia is UTC+2)
-    CAT = timezone(timedelta(hours=2))
-    timestamp = datetime.now(CAT).isoformat()
-
-    path = request.headers.get("x-original-uri", "/v1/scan")
-
-    # Fetch geolocation data (latitude & longitude) based on IP.
-    # Cached per IP in memory so repeated attacks from the same source don't
-    # re-hit ipapi (avoids its rate limit during a live demo).
-    latitude, longitude = 0.0, 0.0
-    try:
-        @app.post("/v1/scan")
 def scan(req: Offensive, request: Request, background_tasks: BackgroundTasks):
     # Extract client IP (handling proxies/load balancers like Render or Cloudflare)
     client_ip = request.client.host if request.client else "127.0.0.1"
