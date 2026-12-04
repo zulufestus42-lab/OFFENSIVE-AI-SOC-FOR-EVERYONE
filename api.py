@@ -230,19 +230,85 @@ def scan(req: Offensive, request: Request, background_tasks: BackgroundTasks):
     # re-hit ipapi (avoids its rate limit during a live demo).
     latitude, longitude = 0.0, 0.0
     try:
-        if client_ip not in ["127.0.0.1", "localhost", "::1"]:
+        @app.post("/v1/scan")
+def scan(req: Offensive, request: Request, background_tasks: BackgroundTasks):
+    # Extract client IP (handling proxies/load balancers like Render or Cloudflare)
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    forwarded_for = request.headers.get("x-forwarded-for")
+    if forwarded_for:
+        client_ip = forwarded_for.split(",")[0].strip()
+
+       # Central Africa Time (Zambia is UTC+2)
+    CAT = timezone(timedelta(hours=2))
+    timestamp = datetime.now(CAT).isoformat()
+
+    path = request.headers.get("x-original-uri", "/v1/scan")
+
+    latitude, longitude = 0.0, 0.0
+    try:
+        if client_ip not in ["127.0.0.1", "localhost", "::1"] and not client_ip.startswith(("10.", "192.168.", "172.")):
             cached = _geo_cache.get(client_ip)
             if cached:
                 latitude, longitude = cached
             else:
                 headers = {"User-Agent": "Mozilla/5.0"}
-                response = httpx.get(f"https://ipapi.co/{client_ip}/json/", headers=headers, timeout=4.0, verify=False)
-                if response.status_code == 200:
-                    geo_data = response.json()
-                    latitude = geo_data.get("latitude", 0.0) or 0.0
-                    longitude = geo_data.get("longitude", 0.0) or 0.0
-                    if latitude or longitude:
-                        _geo_cache[client_ip] = (latitude, longitude)
+
+                # 1. Primary: ipwho.is
+                try:
+                    url1 = "/".join(["https:/", "ipwho.is", client_ip])
+                    res = httpx.get(url1, headers=headers, timeout=3.0)
+                    if res.status_code == 200:
+                        data = res.json()
+                        if data.get("success") and data.get("latitude") is not None:
+                            latitude = float(data["latitude"])
+                            longitude = float(data["longitude"])
+                except Exception as e:
+                    print(f"[geo] ipwho.is error for {client_ip}: {e}")
+
+                # 2. Fallback: ip-api.com
+                if not (latitude or longitude):
+                    try:
+                        url2 = "/".join(["http:/", "ip-api.com", "json", client_ip])
+                        res = httpx.get(url2, headers=headers, timeout=3.0)
+                        if res.status_code == 200:
+                            data = res.json()
+                            if data.get("status") == "success" and data.get("lat") is not None:
+                                latitude = float(data["lat"])
+                                longitude = float(data["lon"])
+                    except Exception as e:
+                        print(f"[geo] ip-api.com error for {client_ip}: {e}")
+
+                # 3. Fallback: ipapi.co
+                if not (latitude or longitude):
+                    try:
+                        url3 = "/".join(["https:/", "ipapi.co", client_ip, "json", ""])
+                        res = httpx.get(url3, headers=headers, timeout=3.0)
+                        if res.status_code == 200:
+                            data = res.json()
+                            latitude = float(data.get("latitude") or 0.0)
+                            longitude = float(data.get("longitude") or 0.0)
+                        else:
+                            print(f"[geo] ipapi.co status {res.status_code} for {client_ip}")
+                    except Exception as e:
+                        print(f"[geo] ipapi.co error for {client_ip}: {e}")
+
+                if latitude or longitude:
+                    _geo_cache[client_ip] = (latitude, longitude)
+    except Exception as e:
+        print(f"Geo lookup error: {e}")
+
+
+    # Fetch geolocation data (latitude & longitude) based on IP.
+    # Cached per IP in memory so repeated attacks from the same source don't
+    # re-hit ipapi (avoids its rate limit during a live demo).
+    # Run ML inference
+    vec = vectorizer.transform([req.payload])
+    pre = model.predict(vec)[0]
+    prob = model.predict_proba(vec)[0].max()
+
+    attack_type = labels_map[pre]
+    action = "BLOCK" if attack_type != "Benign" else "ALLOW"
+    confidence_str = f"{round(float(prob) * 100, 2)}%"
     except Exception as e:
         print(f"Geo lookup error: {e}")
         pass
